@@ -1,0 +1,71 @@
+name: Build Fabric Mod
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Unzip mod source if uploaded as a ZIP
+        run: |
+          if [ ! -f build.gradle ]; then
+            ZIP_FILE=$(ls -1 *.zip 2>/dev/null | head -n 1 || true)
+            if [ -n "$ZIP_FILE" ]; then
+              echo "Extracting $ZIP_FILE..."
+              unzip -o "$ZIP_FILE" -d _extracted
+              if [ -f _extracted/build.gradle ]; then
+                cp -r _extracted/. .
+              else
+                SUBDIR=$(find _extracted -maxdepth 2 -name build.gradle -exec dirname {} \; | head -n 1)
+                if [ -n "$SUBDIR" ]; then
+                  cp -r "$SUBDIR"/. .
+                else
+                  echo "Error: build.gradle not found inside $ZIP_FILE"
+                  exit 1
+                fi
+              fi
+              rm -rf _extracted
+            else
+              echo "Error: Neither build.gradle nor a source .zip file was found."
+              exit 1
+            fi
+          fi
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '25'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: 'current'
+
+      - name: Build mod JAR
+        run: |
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew build --stacktrace --no-daemon
+          else
+            gradle build --stacktrace --no-daemon
+          fi
+
+      - name: Upload compiled JAR artifact
+        uses: actions/upload-artifact@v5
+        with:
+          name: vanillaplus-0.1.0-fabric-26.4.1
+          path: |
+            build/libs/*.jar
+            !build/libs/*-sources.jar
+          if-no-files-found: error
